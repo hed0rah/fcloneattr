@@ -274,20 +274,20 @@ def set_flags(path, flags):
         try:
             fcntl.ioctl(fd, FS_IOC_SETFLAGS, array.array("L", [flags]), False)
         except OSError as e:
-            # the kernel rejects fs-internal bits with EINVAL or, less
-            # commonly, EPERM. retry with the user-modifiable mask.
-            # for ENOTTY / EOPNOTSUPP, the filesystem doesn't support
-            # the ioctl at all and retrying is pointless.
+            # ENOTTY / EOPNOTSUPP: filesystem doesn't support the ioctl.
+            # retrying with a different mask won't help.
             if e.errno in (errno.ENOTTY, errno.EOPNOTSUPP):
                 return
-            if e.errno not in (errno.EINVAL, errno.EPERM):
-                warn(f"setflags: {e}")
-                return
+            # anything else (EINVAL / EPERM for fs-internal bits, ENOSPC
+            # on ext4 when FS_EXTENT_FL is present, etc): retry with the
+            # user-settable mask. FS_EXTENT_FL (0x00080000) is set on
+            # every modern ext4 file but is read-only from userspace; the
+            # masked retry drops it to 0 and succeeds silently.
             try:
                 masked = flags & USER_SETTABLE_FLAGS
                 fcntl.ioctl(fd, FS_IOC_SETFLAGS, array.array("L", [masked]), False)
             except OSError as e2:
-                warn(f"setflags (masked retry): {e2}")
+                warn(f"setflags: {e2}")
     finally:
         os.close(fd)
 
